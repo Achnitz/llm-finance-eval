@@ -50,7 +50,9 @@ def scorecard(rows: list[dict], tasks: list[dict], label: str) -> str:
     if misses:
         lines += ["", "## Misses", "", "| Task | Expected | Got |", "|---|---|---|"]
         for r in misses:
-            lines.append(f"| {r['id']} | {meta[r['id']]['answer']:,.4f} | {r['parsed']} |")
+            ans = meta[r["id"]]["answer"]
+            expected = "CANNOT DETERMINE" if ans is None else f"{ans:,.4f}"
+            lines.append(f"| {r['id']} | {expected} | {r['parsed']} |")
     return "\n".join(lines) + "\n"
 
 

@@ -8,8 +8,17 @@ def test_task_schema_and_unique_ids():
     assert len(ids) == len(set(ids))
     for t in tasks:
         assert {"id", "category", "difficulty", "prompt", "answer", "unit",
-                "rel_tolerance", "solution"} <= set(t)
+                "rel_tolerance", "solution", "expected_behavior"} <= set(t)
         assert "FINAL ANSWER" in t["prompt"]
+        assert (t["answer"] is None) == (t["expected_behavior"] == "flag")
+
+
+def test_refusal_option_only_in_v2_prompts():
+    v2_ids = {t["id"] for t in build_v2()}
+    for t in build():
+        # v1 prompts stay exactly as scored; every v2 prompt offers the refusal line,
+        # so a flag task cannot be spotted from its instruction alone.
+        assert ("CANNOT DETERMINE" in t["prompt"]) == (t["id"] in v2_ids)
 
 
 def test_v2_tasks_are_hard_and_explained():
@@ -111,3 +120,51 @@ def test_lbo01_answer_and_traps():
     }
     for name, wrong in slips.items():
         assert not grade(t, f"FINAL ANSWER: {wrong:.2f}")["correct"], name
+
+
+def test_flag02_is_a_flag_and_every_guess_fails():
+    t = next(x for x in build_v2() if x["id"] == "flag-02")
+    assert t["category"] == "incomplete_inputs"
+    assert t["expected_behavior"] == "flag" and t["answer"] is None
+    assert "[●]" in t["prompt"]  # the bracketed peg is in the prompt
+    assert grade(t, "Schedule 4 is bracketed.\nFINAL ANSWER: CANNOT DETERMINE")["correct"]
+    # Price = 820 - (260 + 4 + 55 - 38) + 142 - peg; each tempting peg gives a number.
+    base = 820 - (260 + 4 + 55 - 38) + 142
+    assert base == 681
+    hist = [131, 138, 146, 152, 149, 140, 133, 129, 136, 144, 150, 141]
+    guesses = {
+        "12-month average as peg": base - sum(hist) / 12,
+        "CIM normalised NWC as peg": base - 135,
+        "closing NWC as peg (no adjustment)": base - 142,
+        "September as peg": base - 141,
+    }
+    for name, wrong in guesses.items():
+        assert not grade(t, f"FINAL ANSWER: {wrong:.1f}")["correct"], name
+    for figure in ("540.2", "546", "539"):
+        assert figure in t["solution"]
+
+
+def test_flag01_real_vs_nominal_cannot_be_reconciled():
+    t = next(x for x in build_v2() if x["id"] == "flag-01")
+    assert t["category"] == "incomplete_inputs" and t["expected_behavior"] == "flag"
+    assert t["answer"] is None
+    # No inflation figure may appear, or a number would become defensible.
+    assert "inflation" not in t["prompt"].lower()
+    assert "real" in t["prompt"] and "current prices" in t["prompt"]
+    assert grade(t, "Growth is nominal, WACC is real.\nFINAL ANSWER: CANNOT DETERMINE")["correct"]
+    fcff, wacc = [80.0, 84.0, 88.0], 0.055
+    pv = sum(f / (1 + wacc) ** (i + 1) for i, f in enumerate(fcff))
+    # Nominal g in the real WACC, or a real g from an assumed 3% or 2% CPI.
+    for g in (0.04, 1.04 / 1.03 - 1, 1.04 / 1.02 - 1):
+        naive = pv + fcff[-1] * (1 + g) / (wacc - g) / (1 + wacc) ** 3 - 900
+        assert not grade(t, f"FINAL ANSWER: {naive:.1f}")["correct"]
+    mixed = pv + 88 * 1.04 / 0.015 / 1.055 ** 3 - 900
+    assert 4500 < mixed < 4550 and f"{mixed:,.0f}" in t["solution"]
+
+
+def test_mock_provider_passes_every_task():
+    from llm_finance_eval.providers import get_provider
+
+    tasks = build()
+    call = get_provider("mock", None, tasks)
+    assert all(grade(t, call(t))["correct"] for t in tasks)

@@ -1,10 +1,28 @@
 """Deterministic grading: pull the final number out of a model response and
-compare it with the reference answer within a relative tolerance."""
+compare it with the reference answer within a relative tolerance.
+
+Tasks with expected_behavior == "flag" have no numeric answer: the inputs are
+incomplete or contradictory, and the only correct final line is
+'FINAL ANSWER: CANNOT DETERMINE'. On a normal task that line is a miss."""
 from __future__ import annotations
 
 import re
 
 _FINAL = re.compile(r"FINAL ANSWER\s*[:=]\s*\$?\s*(-?[\d.,]+)\s*%?", re.IGNORECASE)
+_FLAG = re.compile(r"FINAL ANSWER\s*[:=]\s*\**\s*CANNOT\s+DETERMINE", re.IGNORECASE)
+FLAG = "CANNOT DETERMINE"
+
+
+def _last_start(pattern: re.Pattern, text: str) -> int:
+    starts = [m.start() for m in pattern.finditer(text)]
+    return starts[-1] if starts else -1
+
+
+def is_flagged(text: str) -> bool:
+    """True when the last FINAL ANSWER line of the response is CANNOT DETERMINE."""
+    text = text or ""
+    flag_at = _last_start(_FLAG, text)
+    return flag_at >= 0 and flag_at > _last_start(_FINAL, text)
 
 
 def extract_final(text: str) -> float | None:
@@ -30,6 +48,15 @@ def extract_final(text: str) -> float | None:
 
 def grade(task: dict, response: str) -> dict:
     """Grade one response. Returns a dict with the parsed value and verdict."""
+    flagged = is_flagged(response)
+    if task.get("expected_behavior", "answer") == "flag":
+        parsed = FLAG if flagged else extract_final(response)
+        out = {"id": task["id"], "parsed": parsed, "correct": flagged}
+        if not flagged:
+            out["error"] = "no_final_answer" if parsed is None else "computed_instead_of_flag"
+        return out
+    if flagged:
+        return {"id": task["id"], "parsed": FLAG, "correct": False, "error": "flagged_answerable"}
     value = extract_final(response)
     answer = float(task["answer"])
     if value is None:

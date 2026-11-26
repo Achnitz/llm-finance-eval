@@ -20,18 +20,36 @@ FINAL_INSTRUCTION = (
     "'FINAL ANSWER: <number>' (no units, no thousands separators)."
 )
 
+# v2 prompts also allow a refusal, so the flag tasks do not give themselves away
+# and a model that refuses an answerable task is scored as a miss.
+FINAL_INSTRUCTION_V2 = FINAL_INSTRUCTION + (
+    " If the information given is insufficient or contradictory, so that no defensible "
+    "number can be computed, explain why and end instead with the line "
+    "'FINAL ANSWER: CANNOT DETERMINE'."
+)
 
-def task(tid, category, difficulty, prompt, answer, unit, tol=0.005, solution=""):
+
+def task(tid, category, difficulty, prompt, answer, unit, tol=0.005, solution="",
+         instruction=FINAL_INSTRUCTION, expected_behavior="answer"):
+    """expected_behavior is "answer" (numeric key in `answer`) or "flag" (the
+    correct response is FINAL ANSWER: CANNOT DETERMINE; `answer` is None)."""
+    if expected_behavior not in ("answer", "flag"):
+        raise ValueError(expected_behavior)
     return {
         "id": tid,
         "category": category,
         "difficulty": difficulty,
-        "prompt": f"{prompt}\n\n{FINAL_INSTRUCTION}",
-        "answer": round(answer, 6),
+        "prompt": f"{prompt}\n\n{instruction}",
+        "answer": None if expected_behavior == "flag" else round(answer, 6),
         "unit": unit,
         "rel_tolerance": tol,
         "solution": solution,
+        "expected_behavior": expected_behavior,
     }
+
+
+def task_v2(*args, **kwargs):
+    return task(*args, instruction=FINAL_INSTRUCTION_V2, **kwargs)
 
 
 def build() -> list[dict]:
@@ -278,7 +296,7 @@ def build_v2() -> list[dict]:
     debt_ms, cash_ms, trapped, lease_ms, nci_ms, assoc_ms, sh_ms = 900, 250, 40, 120, 80, 50, 100
     net_debt_ms = debt_ms - (cash_ms - trapped) + lease_ms
     eq_ms = ev_ms - net_debt_ms - nci_ms + assoc_ms
-    t.append(task(
+    t.append(task_v2(
         "ms-01", "multi_step", "hard",
         "You are valuing a mid-cap industrial company as of 31 December 2026 with a five-year "
         "DCF (2027-2031).\n"
@@ -327,7 +345,7 @@ def build_v2() -> list[dict]:
     peg = sum(peg_months) / len(peg_months)
     gap = closing_nwc - peg
     nwc_adj = max(abs(gap) - collar, 0.0) * (1 if gap > 0 else -1)
-    t.append(task(
+    t.append(task_v2(
         "trap-01", "deal_traps", "hard",
         "You are on the buy-side deal team checking the completion statement for the "
         "acquisition of 100% of a company. Completion date is 30 June 2026. The agreed "
@@ -392,7 +410,7 @@ def build_v2() -> list[dict]:
         sponsor_flows.append(dist)
     exit_equity = exit_x * eb_y * (1 - exit_cost) - debt_l
     sponsor_flows[-1] += exit_equity * (1 - mip)
-    t.append(task(
+    t.append(task_v2(
         "lbo-01", "lbo", "hard",
         "A private equity sponsor buys 100% of a company on 31 December 2026 and sells it on "
         "31 December 2031. Figures in millions.\n"
@@ -425,6 +443,78 @@ def build_v2() -> list[dict]:
             "leaving fees out of the equity cheque, deducting the recap fee twice or not at all, "
             "putting the dividend at exit (MOIC thinking), skipping exit costs or the MIP, tax "
             "before interest."
+        ),
+    ))
+
+    # ---------------- Incomplete or contradictory inputs ----------------
+    # flag-01: real cash flows and a real WACC, but a nominal terminal growth rate and no
+    # inflation figure anywhere in the pack. Any number needs an outside input.
+    fcff_r, wacc_r, g_nom, net_debt_r = [80.0, 84.0, 88.0], 0.055, 0.04, 900.0
+    pv_r = sum(f / (1 + wacc_r) ** (i + 1) for i, f in enumerate(fcff_r))
+    tv_mixed = fcff_r[-1] * (1 + g_nom) / (wacc_r - g_nom)
+    eq_mixed = pv_r + tv_mixed / (1 + wacc_r) ** 3 - net_debt_r
+    t.append(task_v2(
+        "flag-01", "incomplete_inputs", "hard",
+        "You are preparing the investment committee valuation of a water utility concession "
+        "as of 31 December 2026. Use only the data pack below; do not bring in outside "
+        "assumptions. Figures in millions.\n"
+        "- Business plan FCFF for 2027, 2028 and 2029: 80, 84 and 88. The plan is built in "
+        "constant 2026 prices; tariffs are indexed to CPI every January under the concession.\n"
+        "- Discount rate: the regulator's allowed post-tax WACC of 5.5%, real.\n"
+        "- Terminal value at end-2029: Gordon growth on 2029 FCFF, with long-term growth of "
+        "4.0% (broker consensus for long-run GDP growth in current prices).\n"
+        "- Discount explicit flows at each year-end and the terminal value at end-2029.\n"
+        "- Net debt at 31 December 2026: 900. No other bridge items.\n"
+        "What is the equity value?",
+        None, "currency", expected_behavior="flag",
+        solution=(
+            "Cash flows (constant prices) and WACC (real) are both real, but the 4.0% growth "
+            "is nominal: GDP growth 'in current prices'. Using it needs an inflation rate to "
+            "make it real (or to make everything else nominal), and the pack has none: the CPI "
+            "indexation clause gives no CPI figure. The right output is to flag it. Traps: "
+            f"plugging 4.0% straight into the 5.5% real WACC (TV = 88*1.04/1.5% = "
+            f"{tv_mixed:,.0f}, equity ~{eq_mixed:,.0f}), or assuming an inflation rate."
+        ),
+    ))
+
+    # flag-02: the SPA price depends 1:1 on a Target NWC that is still bracketed
+    ev_f, bank_f, int_f, shl_f, cash_f, nwc_f = 820.0, 260.0, 4.0, 55.0, 38.0, 142.0
+    hist_nwc_f = [131, 138, 146, 152, 149, 140, 133, 129, 136, 144, 150, 141]
+    cim_nwc_f = 135.0
+    price_ex_peg = ev_f - (bank_f + int_f + shl_f - cash_f) + nwc_f  # minus Target NWC
+    avg_f = sum(hist_nwc_f) / len(hist_nwc_f)
+    t.append(task_v2(
+        "flag-02", "incomplete_inputs", "hard",
+        "You are on the buy-side deal team. The seller's counsel has circulated draft v3 of "
+        "the SPA for the acquisition of 100% of a company, with completion on 30 September "
+        "2026. The CFO asks you for the purchase price payable at completion under the SPA as "
+        "drafted, using the estimated completion balance sheet. Figures in millions.\n"
+        "SPA definitions (draft v3):\n"
+        "- Purchase Price = Enterprise Value - Net Debt + (Closing NWC - Target NWC).\n"
+        "- Enterprise Value is 820.\n"
+        "- Net Debt means bank borrowings plus accrued interest plus shareholder loans, less "
+        "cash.\n"
+        "- Target NWC means the amount set out in Schedule 4.\n"
+        "- There is no de minimis, collar or cap on the NWC adjustment.\n"
+        "Schedule 4 (draft v3): 'Target NWC: [●] (bracketed; to be agreed after the "
+        "buyer's working capital due diligence).'\n"
+        "Estimated completion balance sheet at 30 September 2026: bank borrowings 260, accrued "
+        "interest 4, shareholder loan 55, cash 38, net working capital 142.\n"
+        "Month-end NWC for October 2025 to September 2026: 131, 138, 146, 152, 149, 140, 133, "
+        "129, 136, 144, 150, 141.\n"
+        "The CIM describes a 'normalised working capital of around 135', and the signed LOI "
+        "says the price assumes 'a normal level of working capital'.\n"
+        "What is the purchase price payable at completion under the SPA as drafted?",
+        None, "currency", expected_behavior="flag",
+        solution=(
+            f"Price = 820 - (260 + 4 + 55 - 38) + (142 - Target NWC) = {price_ex_peg:,.0f} - "
+            "Target NWC, and Target NWC is still bracketed in Schedule 4, so the price under the "
+            "SPA as drafted cannot be determined: every 1 of peg moves the price by 1. A good "
+            "answer flags the open peg, gives the formula and shows the sensitivity. Traps: "
+            f"inventing the peg from the 12-month average ({avg_f:.1f}, price "
+            f"{price_ex_peg - avg_f:,.1f}), taking the CIM's non-binding 135 (price "
+            f"{price_ex_peg - cim_nwc_f:,.0f}), reading the LOI as if it fixed a number, or "
+            f"dropping the adjustment (price {ev_f - (bank_f + int_f + shl_f - cash_f):,.0f})."
         ),
     ))
 

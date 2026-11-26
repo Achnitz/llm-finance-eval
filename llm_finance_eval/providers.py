@@ -14,9 +14,10 @@ from typing import Callable
 SYSTEM = "You are a senior corporate finance and M&A professional. Be precise."
 
 
-def mock_provider(answer_key: dict[str, float]) -> Callable[[dict], str]:
+def mock_provider(answer_key: dict[str, float | None]) -> Callable[[dict], str]:
     def call(task: dict) -> str:
-        return f"(mock reasoning)\nFINAL ANSWER: {answer_key[task['id']]}"
+        key = answer_key[task["id"]]
+        return f"(mock reasoning)\nFINAL ANSWER: {'CANNOT DETERMINE' if key is None else key}"
     return call
 
 
