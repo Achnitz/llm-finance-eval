@@ -331,6 +331,87 @@ def build_v2() -> list[dict]:
         ),
     ))
 
+    # ms-02: stub period from a mid-year valuation date, Brazilian tax losses capped at 30%
+    # of taxable profit, a terminal value that must be fully taxed and a DTA not to double count
+    rev02, growth02 = 2000.0, [0.10, 0.09, 0.08, 0.07, 0.06]
+    ebit_m02, da02, capex02, nwc02, tax02, nol_cap02 = 0.25, 0.05, 0.07, 0.10, 0.34, 0.30
+    nol02, wacc02, g02 = 2000.0, 0.12, 0.045
+    revs02, r_ = [], rev02
+    for gr in growth02:
+        r_ *= 1 + gr
+        revs02.append(r_)
+    fcff02, prev_nwc02, nol_left = [], nwc02 * rev02, nol02
+    for r_ in revs02:
+        ebit = ebit_m02 * r_
+        used = min(nol_cap02 * ebit, nol_left)
+        nol_left -= used
+        fcff02.append(ebit - tax02 * (ebit - used) + (da02 - capex02) * r_
+                      - (nwc02 * r_ - prev_nwc02))
+        prev_nwc02 = nwc02 * r_
+    # valuation date 30 June 2026: H2 2026 (half of FY2026) at 0.25, 2027-2030 at 1.0-4.0
+    times02 = [0.25, 1.0, 2.0, 3.0, 4.0]
+    pv02 = 0.5 * fcff02[0] / (1 + wacc02) ** times02[0]
+    pv02 += sum(f / (1 + wacc02) ** t_ for f, t_ in zip(fcff02[1:], times02[1:]))
+    # terminal value on a normalised, fully taxed 2031 FCFF, at end-2030 (4.5 years)
+    r31 = revs02[-1] * (1 + g02)
+    fcff31 = ebit_m02 * r31 * (1 - tax02) + (da02 - capex02) * r31 - nwc02 * (r31 - revs02[-1])
+    pv02 += fcff31 / (wacc02 - g02) / (1 + wacc02) ** 4.5
+    # tax losses left at end-2030 keep being used under the 30% cap: value the tax saving
+    pv_nol_tail, ebit_t, t_ = 0.0, ebit_m02 * revs02[-1], times02[-1]
+    while nol_left > 1e-9:
+        ebit_t *= 1 + g02
+        t_ += 1
+        used = min(nol_cap02 * ebit_t, nol_left)
+        nol_left -= used
+        pv_nol_tail += tax02 * used / (1 + wacc02) ** t_
+    ev02 = pv02 + pv_nol_tail
+    debt02, cash02, conting02, dta02, sh02 = 1500.0, 400.0, 60.0, tax02 * nol02, 250.0
+    eq02 = ev02 - (debt02 - cash02) - conting02
+    t.append(task_v2(
+        "ms-02", "multi_step", "hard",
+        "You are valuing a Brazilian logistics company for a share purchase. The valuation "
+        "date is 30 June 2026; the financial year ends on 31 December. Figures in BRL "
+        "millions, nominal.\n"
+        "- 2025 revenue was 2,000. Revenue grows 10%, 9%, 8%, 7% and 6% in 2026 to 2030.\n"
+        "- EBIT margin is 25% every year. D&A is 5% of revenue and capex is 7% of revenue.\n"
+        "- Net working capital is 10% of same-year revenue (it was 10% of 2025 revenue at "
+        "end-2025).\n"
+        "- Income tax (IRPJ + CSLL) is 34% of taxable profit, and taxable profit equals EBIT "
+        "(value the business unlevered).\n"
+        "- At 1 January 2026 the company has tax loss carryforwards of 2,000. They do not "
+        "expire, but under Brazilian rules they can offset at most 30% of each year's taxable "
+        "profit.\n"
+        "- The 2026 cash flow accrues evenly through the year. The balance sheet below is at "
+        "30 June 2026 and already reflects the first half.\n"
+        "- WACC is 12.0%. Use the mid-year convention measured from the valuation date: the "
+        "cash flow of each period is received at the middle of that period.\n"
+        "- Terminal value: Gordon growth at 31 December 2030 with 4.5% nominal long-term "
+        "growth, applied to a 2031 free cash flow built the same way (revenue grows 4.5% in "
+        "2031). Discount it as a single amount at 31 December 2030.\n"
+        "- From 2031 on, EBIT keeps growing at 4.5% a year and any tax losses still unused "
+        "keep being consumed under the same 30% limit; their cash tax saving arrives at the "
+        "middle of each year.\n"
+        "Balance sheet at 30 June 2026: gross debt 1,500; cash 400, all freely available; a "
+        "provision of 60 for labour and tax lawsuits rated probable, to be paid in cash; a "
+        "deferred tax asset of 680 recognised on the tax loss carryforwards (34% of 2,000); "
+        "250 million shares, no dilutive instruments. No other bridge items.\n"
+        "What is the equity value per share?",
+        eq02 / sh02, "currency/share",
+        solution=(
+            "FCFF = EBIT - 34%*(EBIT - loss offset) + D&A - capex - dNWC, with the offset "
+            "capped at 30% of EBIT every year (binding through 2030, 2,000 is not used up). "
+            "Only H2 2026 is bought: half of 2026 FCFF at 0.25 years, then 2027-2030 at 1.0, "
+            "2.0, 3.0 and 4.0 years. TV = fully taxed 2031 FCFF/(12%-4.5%) discounted 4.5 years; "
+            "the loss offset is temporary, so it cannot sit in a perpetuity. The tax losses left "
+            "after 2030 are valued as a separate stream of savings (34% of 30% of EBIT a year at "
+            "5.0, 6.0, ... years until used up). Equity = EV - (1,500 - 400) - 60 contingency; "
+            f"the DTA of {dta02:,.0f} is already in the cash flows, so it is not added. Traps: "
+            "a full year of 2026 FCFF, discounting from 31 December (0.5, 1.5, ... and TV at "
+            "5.0), ignoring the 30% cap, growing the 2030 FCFF with its tax saving into the TV, "
+            "dropping the post-2030 tax savings, adding the DTA, missing the contingency."
+        ),
+    ))
+
     # ---------------- Hidden deal traps ----------------
     # trap-01: SPA definitions decide what is debt, what is NWC and how the peg works
     ev_spa, loan, accrued_int, div_payable, tax_payable = 1500.0, 420.0, 9.0, 24.0, 16.0

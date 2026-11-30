@@ -54,6 +54,55 @@ def test_ms01_answer_and_traps():
         assert not grade(t, f"FINAL ANSWER: {wrong}")["correct"]
 
 
+def _ms02_per_share(stub=True, cap=0.30, saving_in_tv=False, tail=True, add_dta=False,
+                    contingency=60.0, full_2026=False) -> float:
+    """Independent recomputation of ms-02; arguments reproduce each classic slip."""
+    revs = [2200.0]
+    for g in (0.09, 0.08, 0.07, 0.06):
+        revs.append(revs[-1] * (1 + g))
+    losses, nwc_prev, flows = 2000.0, 200.0, []
+    for r in revs:
+        offset = min(cap * 0.25 * r, losses)
+        losses -= offset
+        flows.append(0.25 * r - 0.34 * (0.25 * r - offset) - 0.02 * r - (0.10 * r - nwc_prev))
+        nwc_prev = 0.10 * r
+    times = (0.25, 1.0, 2.0, 3.0, 4.0) if stub else (0.5, 1.5, 2.5, 3.5, 4.5)
+    first = flows[0] if full_2026 else flows[0] / 2
+    ev = sum(f / 1.12 ** t for f, t in zip([first] + flows[1:], times))
+    r31 = revs[-1] * 1.045
+    fcff31 = flows[-1] * 1.045 if saving_in_tv else (
+        0.25 * r31 * 0.66 - 0.02 * r31 - 0.10 * (r31 - revs[-1]))
+    ev += fcff31 / 0.075 / 1.12 ** (times[-1] + 0.5)
+    ebit, t = 0.25 * revs[-1], times[-1]
+    while tail and not saving_in_tv and losses > 1e-9:
+        ebit *= 1.045
+        t += 1
+        offset = min(cap * ebit, losses)
+        losses -= offset
+        ev += 0.34 * offset / 1.12 ** t
+    return (ev - 1100 - contingency + (680 if add_dta else 0)) / 250
+
+
+def test_ms02_answer_and_traps():
+    t = next(x for x in build_v2() if x["id"] == "ms-02")
+    assert t["category"] == "multi_step"
+    ref = _ms02_per_share()
+    assert abs(t["answer"] - ref) < 1e-4
+    assert 15.7 < t["answer"] < 15.9
+    assert grade(t, f"FINAL ANSWER: {ref:.2f}")["correct"]
+    slips = {
+        "full year of 2026 FCFF": _ms02_per_share(full_2026=True),
+        "discounted from 31 December": _ms02_per_share(stub=False),
+        "30% cap ignored": _ms02_per_share(cap=1.0),
+        "loss offset carried into the TV": _ms02_per_share(saving_in_tv=True),
+        "post-2030 tax savings dropped": _ms02_per_share(tail=False),
+        "DTA added in the bridge": _ms02_per_share(add_dta=True),
+        "contingency missed": _ms02_per_share(contingency=0.0),
+    }
+    for name, wrong in slips.items():
+        assert not grade(t, f"FINAL ANSWER: {wrong:.2f}")["correct"], name
+
+
 def _trap01_price(debt_items=None, cash=100.0, nwc=239.0, peg=205.0, band=12.0) -> float:
     """Independent recomputation of trap-01; arguments reproduce each classic slip."""
     debt = sum(debt_items if debt_items is not None else (420, 9, 24, 16, 33, 50))
