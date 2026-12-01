@@ -471,6 +471,68 @@ def build_v2() -> list[dict]:
         ),
     ))
 
+    # trap-02: earn-out on an SPA-defined EBITDA (pre-IFRS 16 policies, carve-outs), with a
+    # floor, a shortfall carried forward, annual and aggregate caps, and a warranty set-off
+    eo_threshold, eo_mult, eo_cap_year, eo_cap_total, eo_setoff = 50.0, 3.0, 25.0, 40.0, 6.0
+    eo_years = [  # (IFRS 16 EBITDA, lease payments, disposal gain, mgmt charge, reorg costs)
+        (53.0, 8.0, 2.0, 3.0, 0.0),
+        (62.0, 8.4, 0.0, 3.4, 4.0),
+    ]
+    eo_paid, eo_short, eo_cum = [], 0.0, 0.0
+    for ebitda_i16, lease_pay, gain, mgmt, reorg in eo_years:
+        adj = ebitda_i16 - lease_pay - gain + mgmt + reorg - eo_short
+        eo_short = max(eo_threshold - adj, 0.0)
+        pay = min(max(eo_mult * (adj - eo_threshold), 0.0), eo_cap_year, eo_cap_total - eo_cum)
+        eo_cum += pay
+        eo_paid.append(pay)
+    eo_cash = sum(eo_paid) - eo_setoff
+    t.append(task_v2(
+        "trap-02", "deal_traps", "hard",
+        "You are in the buyer's corporate development team. The group bought 100% of a "
+        "logistics company on 31 December 2026; part of the price is an earn-out on FY2027 "
+        "and FY2028. Figures in millions.\n"
+        "SPA earn-out clause:\n"
+        "- For each Earn-out Year (FY2027, FY2028), Earn-out Payment = 3.0 x (Adjusted EBITDA "
+        "- 50), and never less than zero.\n"
+        "- If Adjusted EBITDA for FY2027 is below 50, the shortfall is deducted from FY2028 "
+        "Adjusted EBITDA for the purpose of computing the FY2028 Earn-out Payment.\n"
+        "- Each Earn-out Payment is capped at 25. Total Earn-out Payments are capped at 40.\n"
+        "- Adjusted EBITDA means EBITDA prepared under the accounting policies, principles and "
+        "practices applied in the 2026 Audited Accounts (local GAAP, under which all leases "
+        "were operating leases and lease payments were expensed as rent), excluding: (i) gains "
+        "or losses on disposal of fixed assets; (ii) any management charges levied by the "
+        "Buyer group; (iii) costs of any reorganisation requested by the Buyer.\n"
+        "- The Buyer may set off any agreed warranty claim against Earn-out Payments otherwise "
+        "payable.\n"
+        "Group reporting packs (the group adopted IFRS 16 for the target from 1 January 2027):\n"
+        "- FY2027: EBITDA 53.0. Other income includes a 2.0 gain on the sale of a warehouse. "
+        "Operating costs include a 3.0 management charge from the group. Lease payments for "
+        "the year were 8.0; IFRS 16 depreciation of right-of-use assets was 6.5 and interest "
+        "on lease liabilities 1.1, both below EBITDA.\n"
+        "- FY2028: EBITDA 62.0. Operating costs include a 3.4 management charge from the group "
+        "and 4.0 of costs to merge the target's depot network into the group's, a "
+        "reorganisation the Buyer requested. Other income includes 1.6 of business "
+        "interruption insurance proceeds for lost 2028 revenue after a flood. Lease payments "
+        "for the year were 8.4; IFRS 16 depreciation of right-of-use assets was 6.8 and "
+        "interest on lease liabilities 1.2, both below EBITDA.\n"
+        "- In 2028 the sellers agreed a warranty claim of 6.0 for an undisclosed customer "
+        "rebate. It has not been paid, and the Buyer will set it off.\n"
+        "What is the total earn-out cash the Buyer pays to the sellers for FY2027 and FY2028 "
+        "combined?",
+        eo_cash, "currency",
+        solution=(
+            "Adjusted EBITDA is on local GAAP, so deduct the lease payments (not the IFRS 16 "
+            "depreciation): FY2027 = 53 - 8 - 2 gain + 3 charge = 46, payment 0 (floor) and a "
+            "shortfall of 4. FY2028 = 62 - 8.4 + 3.4 + 4.0 = 61; the business interruption "
+            "insurance is not an excluded item and stays. Less the 4 shortfall = 57, payment "
+            f"3 x 7 = {eo_paid[1]:.0f}, under the 25 and 40 caps. Set-off: {eo_paid[1]:.0f} - "
+            f"6 = {eo_cash:.0f}. Traps: taking the IFRS 16 EBITDA as reported, deducting "
+            "right-of-use depreciation instead of lease payments, keeping the disposal gain or "
+            "the management charges, missing the reorganisation add-back, stripping out the "
+            "insurance proceeds, ignoring the shortfall carry-forward, forgetting the set-off."
+        ),
+    ))
+
     # ---------------- LBO ----------------
     # lbo-01: sponsor IRR with a cash sweep, a dividend recap in year 3, exit costs and a MIP
     ebitda0, eb_g, entry_x, exit_x = 100.0, 0.06, 10.0, 9.5

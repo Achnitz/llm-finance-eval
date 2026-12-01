@@ -132,6 +132,39 @@ def test_trap01_answer_and_traps():
         assert not grade(t, f"FINAL ANSWER: {wrong}")["correct"], name
 
 
+def _trap02_cash(lease27=8.0, lease28=8.4, gain=2.0, mgmt27=3.0, mgmt28=3.4, reorg=4.0,
+                 insurance_out=0.0, carry=True, setoff=6.0) -> float:
+    """Independent recomputation of trap-02; arguments reproduce each classic slip."""
+    adj27 = 53.0 - lease27 - gain + mgmt27
+    pay27 = min(max(3 * (adj27 - 50), 0), 25)
+    shortfall = max(50 - adj27, 0) if carry else 0
+    adj28 = 62.0 - lease28 + mgmt28 + reorg - insurance_out - shortfall
+    pay28 = min(max(3 * (adj28 - 50), 0), 25, 40 - pay27)
+    return pay27 + pay28 - setoff
+
+
+def test_trap02_answer_and_traps():
+    t = next(x for x in build_v2() if x["id"] == "trap-02")
+    assert t["category"] == "deal_traps"
+    assert abs(t["answer"] - _trap02_cash()) < 1e-6
+    assert abs(t["answer"] - 15) < 1e-6
+    assert grade(t, "FINAL ANSWER: 15")["correct"]
+    slips = {
+        "IFRS 16 EBITDA taken as reported": _trap02_cash(lease27=0, lease28=0),
+        "right-of-use depreciation deducted instead of lease payments":
+            _trap02_cash(lease27=6.5, lease28=6.8),
+        "disposal gain kept": _trap02_cash(gain=0.0),
+        "management charge not added back (FY2027)": _trap02_cash(mgmt27=0.0),
+        "management charge not added back (FY2028)": _trap02_cash(mgmt28=0.0),
+        "reorganisation costs not added back": _trap02_cash(reorg=0.0),
+        "insurance proceeds stripped out": _trap02_cash(insurance_out=1.6),
+        "shortfall not carried forward": _trap02_cash(carry=False),
+        "set-off forgotten": _trap02_cash(setoff=0.0),
+    }
+    for name, wrong in slips.items():
+        assert not grade(t, f"FINAL ANSWER: {wrong:.2f}")["correct"], name
+
+
 def _lbo01_irr(fee=0.02, recap_fee=0.01, exit_cost=0.015, mip=0.10,
                tax_after_interest=True, dividend_at_exit=False) -> float:
     """Independent recomputation of lbo-01; arguments reproduce each classic slip."""

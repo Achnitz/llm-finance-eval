@@ -17,11 +17,11 @@ Built by an M&A practitioner, covering both sell-side and buy-side transactions 
 | Accounting | 1 | IAS 36 impairment (VIU vs FVLCD) |
 | Project finance | 3 | Sculpted debt sizing, DSCR, leverage covenant headroom |
 | Multi-step chains (v2, hard) | 2 | Revenue → margins → FCFF (capex, D&A, NWC) → mid-year DCF → EV-to-equity bridge → value per share; stub period from a mid-year valuation date with Brazilian tax losses capped at 30% of taxable profit |
-| Deal traps (v2, hard) | 1 | Completion statement under SPA definitions: debt-like items, NWC peg and collar |
+| Deal traps (v2, hard) | 2 | Completion statement under SPA definitions: debt-like items, NWC peg and collar; earn-out on an SPA-defined EBITDA with floor, shortfall carry-forward, caps and warranty set-off |
 | LBO (v2, hard) | 1 | Sponsor IRR with cash sweep, year-3 dividend recap, exit costs and a management incentive plan |
 | Incomplete inputs (v2, hard) | 2 | Real WACC with a nominal growth rate and no inflation figure; a draft SPA whose Target NWC is still bracketed. The right answer is to flag it |
 
-**28 tasks** in total: the 22-task v1 set plus 6 hard v2 tasks (v2 is in progress, see below). Every task has a deterministic expected result: a number, or, for the incomplete-input tasks, the line `FINAL ANSWER: CANNOT DETERMINE`.
+**29 tasks** in total: the 22-task v1 set plus 7 hard v2 tasks (v2 is in progress, see below). Every task has a deterministic expected result: a number, or, for the incomplete-input tasks, the line `FINAL ANSWER: CANNOT DETERMINE`.
 
 ## Design principles
 
@@ -32,7 +32,7 @@ Built by an M&A practitioner, covering both sell-side and buy-side transactions 
 
 ## Results (v1, November 2026)
 
-These scores are on the **22-task v1 set** (v1 prompts are unchanged since). The 6 hard v2 tasks added since then have not been run yet.
+These scores are on the **22-task v1 set** (v1 prompts are unchanged since). The 7 hard v2 tasks added since then have not been run yet.
 
 | Model | Overall | Cost of capital | Valuation | Capital budgeting | Deal mechanics | Accounting | Project finance |
 |---|---|---|---|---|---|---|---|
@@ -57,6 +57,7 @@ v2 tasks live in `build_v2()` in [`build_tasks.py`](llm_finance_eval/build_tasks
 | ms-01 | multi_step | Five-year FCFF build, mid-year DCF, Gordon TV, EV-to-equity bridge, per share | Opening NWC above target (year-1 cash release), TV discounted at 5.0 not 4.5, restricted cash, IFRS 16 leases as debt |
 | ms-02 | multi_step | Stub-period DCF from a 30 June valuation date: tax losses offset at most 30% of taxable profit, fully taxed terminal value, remaining tax losses valued after the explicit period, bridge with a probable contingency | A full year of FY2026 cash flow, discounting from 31 December, ignoring the 30% cap, carrying the loss offset into the perpetuity, dropping the post-2030 tax savings, adding the deferred tax asset on top of the modelled losses |
 | trap-01 | deal_traps | Purchase price from a completion statement, applying the SPA definitions of Indebtedness, Free Cash and NWC | Debt-like items sitting inside reported NWC, collar that works as a deductible, 12-month average peg, provision net of tax, unaccrued bonus plus payroll charges in the disclosure letter, pledged cash, leases excluded |
+| trap-02 | deal_traps | Two-year earn-out payable on Adjusted EBITDA under the 2026 local-GAAP policies, with carve-outs, a zero floor, a FY2027 shortfall carried into FY2028, annual and aggregate caps and a warranty set-off | IFRS 16 EBITDA taken as reported, right-of-use depreciation deducted instead of lease payments, disposal gain or group management charges left in, buyer-requested reorganisation not added back, insurance proceeds wrongly stripped out, shortfall not carried forward, set-off forgotten |
 | lbo-01 | lbo | Sponsor IRR through a five-year hold: interest on opening debt, tax after interest, 100% cash sweep, dividend recap in year 3, exit at a lower multiple | Fees left out of the equity cheque, recap arrangement fee, dividend timed at exit instead of year 3, exit costs, 10% MIP on exit equity only, tax before interest |
 | flag-01 | incomplete_inputs | Equity value of a utility concession from a plan in constant prices, a real regulatory WACC and a terminal growth rate quoted in current prices. Expected: `CANNOT DETERMINE` | No inflation figure anywhere in the pack, so the nominal growth cannot be made real (or the rest nominal). Plugging 4.0% into the 5.5% real WACC gives equity of about 4,520 |
 | flag-02 | incomplete_inputs | Purchase price under draft v3 of an SPA, where Target NWC in Schedule 4 is still `[●]` and the price moves 1:1 with it. Expected: `CANNOT DETERMINE` | Inventing the peg from the 12-month average, taking the CIM's non-binding "normalised" figure, reading the LOI's "normal level of working capital" as a number, dropping the adjustment |
