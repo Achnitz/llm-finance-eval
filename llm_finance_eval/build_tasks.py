@@ -589,6 +589,73 @@ def build_v2() -> list[dict]:
         ),
     ))
 
+    # ---------------- Purchase price allocation (IFRS 3) ----------------
+    # ppa-01: step acquisition to 80%, deferred and contingent consideration, a retention
+    # payment that is remuneration, a contingent liability, DTL on fair value uplifts
+    pp_cash, pp_deferred, pp_kd, pp_contingent, pp_costs, pp_retention = 600.0, 110.0, 0.10, 40.0, 15.0, 20.0
+    pp_prev_fv, pp_prev_carrying, pp_nci_pct, pp_tax = 150.0, 110.0, 0.20, 0.34
+    pp_book, pp_old_gw = 500.0, 40.0
+    pp_uplifts = {"brand": 120.0, "customer relationships": 80.0, "PP&E": 60.0, "inventory": 10.0}
+    pp_cont_liab, pp_restructuring = 25.0, 30.0
+    consideration = pp_cash + pp_deferred / (1 + pp_kd) ** 2 + pp_contingent
+    uplift = sum(pp_uplifts.values())
+    pp_net_assets = (pp_book - pp_old_gw + uplift - pp_cont_liab
+                     - pp_tax * uplift + pp_tax * pp_cont_liab)
+    pp_nci = pp_nci_pct * pp_net_assets
+    goodwill = consideration + pp_nci + pp_prev_fv - pp_net_assets
+    t.append(task_v2(
+        "ppa-01", "ppa", "hard",
+        "You are preparing the IFRS 3 purchase price allocation for the group's year-end "
+        "accounts. Figures in millions.\n"
+        "On 31 December 2026 the group (the Buyer) obtained control of a packaging company by "
+        "buying a further 60% of its shares, taking its holding from 20% to 80%. The 20% "
+        "stake was equity-accounted at a carrying amount of 110; its fair value at 31 "
+        "December 2026 was 150.\n"
+        "Terms of the share purchase agreement for the 60%:\n"
+        "- Cash at completion: 600.\n"
+        "- Deferred consideration: 110 payable on 31 December 2028, unconditionally. The "
+        "Buyer's incremental borrowing rate is 10% a year.\n"
+        "- Earn-out: up to 80 payable in 2028 depending on the target's 2027 EBITDA. Its "
+        "acquisition-date fair value is 40.\n"
+        "- Retention payment: 20 payable in 2028 to the two founders (who are among the "
+        "sellers) only if they are still employed by the target on 31 December 2028; it is "
+        "forfeited if they leave.\n"
+        "- The Buyer paid 15 of legal and due diligence fees.\n"
+        "Target balance sheet at 31 December 2026 (book values): total equity 500, which "
+        "includes goodwill of 40 from an acquisition the target made in 2021.\n"
+        "Fair value work (valuation report):\n"
+        "- Unrecognised brand: fair value 120. Unrecognised customer relationships: fair value "
+        "80.\n"
+        "- Property, plant and equipment: fair value 60 above book value. Inventory: fair "
+        "value 10 above book value.\n"
+        "- A customer has sued the target. The target's lawyers think an outflow is possible "
+        "but not probable, so no provision is booked; the fair value of the present "
+        "obligation is 25.\n"
+        "- The Buyer plans to close one of the target's plants in 2027 at an estimated cost "
+        "of 30. Nothing had been announced or committed by the target at 31 December 2026.\n"
+        "Tax: rate 34%. This is a share deal, so the tax bases of the target's assets and "
+        "liabilities do not change; the lawsuit cost would be deductible when paid. Book "
+        "values equal tax bases except for the existing goodwill (no deferred tax on it).\n"
+        "The Buyer measures non-controlling interest at its proportionate share of the "
+        "identifiable net assets.\n"
+        "What is the goodwill recognised on the acquisition?",
+        goodwill, "currency",
+        solution=(
+            f"Consideration = 600 + 110/1.1^2 ({pp_deferred / (1 + pp_kd) ** 2:.2f}) + earn-out "
+            f"at fair value 40 = {consideration:.2f}. The retention payment is post-combination "
+            "remuneration (forfeited on leaving) and the 15 of fees are expensed. Identifiable "
+            f"net assets = 500 - old goodwill 40 + uplifts {uplift:.0f} - contingent liability "
+            f"25 - DTL 34% x {uplift:.0f} + DTA 34% x 25 = {pp_net_assets:.2f}; the planned "
+            f"closure is not a liability of the target. NCI = 20% = {pp_nci:.2f}. The 20% held "
+            "before is remeasured to fair value 150. Goodwill = consideration + NCI + 150 - net "
+            f"assets = {goodwill:.2f}. Traps: deferred consideration at nominal, earn-out left "
+            "out, retention payment or fees added to consideration, previous stake at its "
+            "carrying amount, target's old goodwill kept as an identifiable asset, no deferred "
+            "tax on the uplifts, lawsuit left out (IAS 37 'not probable' does not apply under "
+            "IFRS 3), restructuring provision booked, NCI on book equity."
+        ),
+    ))
+
     # ---------------- Incomplete or contradictory inputs ----------------
     # flag-01: real cash flows and a real WACC, but a nominal terminal growth rate and no
     # inflation figure anywhere in the pack. Any number needs an outside input.

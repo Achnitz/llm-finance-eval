@@ -250,3 +250,39 @@ def test_mock_provider_passes_every_task():
     tasks = build()
     call = get_provider("mock", None, tasks)
     assert all(grade(t, call(t))["correct"] for t in tasks)
+
+
+def _ppa01_goodwill(deferred_pv=True, earnout=40.0, extra=0.0, prev=150.0, old_gw_out=True,
+                    deferred_tax=True, lawsuit=25.0, restructuring=0.0, nci_on_book=False) -> float:
+    """Independent recomputation of ppa-01; arguments reproduce each classic slip."""
+    consideration = 600 + (110 / 1.21 if deferred_pv else 110) + earnout + extra
+    uplifts = 120 + 80 + 60 + 10
+    liabs = lawsuit + restructuring
+    net = 500 - (40 if old_gw_out else 0) + uplifts - liabs
+    if deferred_tax:
+        net -= 0.34 * (uplifts - liabs)
+    nci = 0.20 * (500 if nci_on_book else net)
+    return consideration + nci + prev - net
+
+
+def test_ppa01_answer_and_traps():
+    t = next(x for x in build_v2() if x["id"] == "ppa-01")
+    assert t["category"] == "ppa"
+    ref = _ppa01_goodwill()
+    assert abs(t["answer"] - ref) < 1e-4
+    assert 383.4 < t["answer"] < 383.7
+    assert grade(t, f"FINAL ANSWER: {ref:.2f}")["correct"]
+    slips = {
+        "deferred consideration at nominal": _ppa01_goodwill(deferred_pv=False),
+        "earn-out left out": _ppa01_goodwill(earnout=0.0),
+        "retention payment added": _ppa01_goodwill(extra=20.0),
+        "fees capitalised": _ppa01_goodwill(extra=15.0),
+        "previous stake at carrying amount": _ppa01_goodwill(prev=110.0),
+        "target's old goodwill kept": _ppa01_goodwill(old_gw_out=False),
+        "no deferred tax": _ppa01_goodwill(deferred_tax=False),
+        "lawsuit left out": _ppa01_goodwill(lawsuit=0.0),
+        "restructuring provision booked": _ppa01_goodwill(restructuring=30.0),
+        "NCI on book equity": _ppa01_goodwill(nci_on_book=True),
+    }
+    for name, wrong in slips.items():
+        assert not grade(t, f"FINAL ANSWER: {wrong:.2f}")["correct"], name
