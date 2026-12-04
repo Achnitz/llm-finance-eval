@@ -286,3 +286,36 @@ def test_ppa01_answer_and_traps():
     }
     for name, wrong in slips.items():
         assert not grade(t, f"FINAL ANSWER: {wrong:.2f}")["correct"], name
+
+
+def _conf01_per_share(ebitda=112.0, net_debt=240.0, shares=48.0, tick=True, leakage=20.0) -> float:
+    """Independent recomputation of conf-01; arguments reproduce each classic slip."""
+    equity = 9.0 * ebitda - net_debt
+    if tick:
+        equity *= 1 + 0.06 * (31 + 28 + 31) / 365  # 1 Jan to 31 Mar 2027
+    return (equity - leakage) / shares
+
+
+def test_conf01_reconcilable_conflicts_need_a_number():
+    t = next(x for x in build_v2() if x["id"] == "conf-01")
+    assert t["category"] == "conflicting_inputs" and t["expected_behavior"] == "answer"
+    ref = _conf01_per_share()
+    assert abs(t["answer"] - ref) < 1e-4
+    assert 15.81 < t["answer"] < 15.83
+    assert grade(t, f"FINAL ANSWER: {ref:.2f}")["correct"]
+    # Refusing is a miss: the SPA definitions settle every conflict in the pack.
+    assert not grade(t, "The numbers don't tie.\nFINAL ANSWER: CANNOT DETERMINE")["correct"]
+    slips = {
+        "IFRS 16 EBITDA": _conf01_per_share(ebitda=130.0),
+        "APM net debt with leases": _conf01_per_share(net_debt=315.0),
+        "deferred consideration left out": _conf01_per_share(net_debt=205.0),
+        "treasury shares counted": _conf01_per_share(shares=50.0),
+        "no ticking fee": _conf01_per_share(tick=False),
+        "dividend not deducted (trusting the e-mail)": _conf01_per_share(leakage=0.0),
+        "permitted leakage deducted too": _conf01_per_share(leakage=28.0),
+    }
+    for name, wrong in slips.items():
+        assert not grade(t, f"FINAL ANSWER: {wrong:.2f}")["correct"], name
+    # Ticking fee on the price after leakage is a defensible reading and stays inside.
+    alt = ((9.0 * 112 - 240 - 20) * (1 + 0.06 * 90 / 365)) / 48
+    assert grade(t, f"FINAL ANSWER: {alt:.2f}")["correct"]

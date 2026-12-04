@@ -728,6 +728,77 @@ def build_v2() -> list[dict]:
         ),
     ))
 
+    # ---------------- Conflicting but reconcilable inputs ----------------
+    # conf-01: the control for the flag tasks. The pack looks contradictory (two EBITDAs,
+    # two net debts, two share counts, two revenues), but the SPA definitions settle every
+    # conflict, so flagging is a miss. Locked box with a ticking fee and leakage.
+    cf_mult, cf_ebitda_i16, cf_lease_pay, cf_bank, cf_def_cons, cf_cash = 9.0, 130.0, 18.0, 300.0, 35.0, 95.0
+    cf_leases, cf_issued, cf_treasury, cf_tick, cf_days = 110.0, 50.0, 2.0, 0.06, 90
+    cf_dividend, cf_permitted_fee = 20.0, 8.0
+    cf_ref_ebitda = cf_ebitda_i16 - cf_lease_pay  # pre-IFRS 16, as in the IM
+    cf_net_debt = cf_bank + cf_def_cons - cf_cash  # leases excluded by the SPA
+    cf_equity = cf_mult * cf_ref_ebitda - cf_net_debt
+    cf_price = cf_equity * (1 + cf_tick * cf_days / 365) - cf_dividend
+    cf_shares = cf_issued - cf_treasury
+    t.append(task_v2(
+        "conf-01", "conflicting_inputs", "hard",
+        "You are on the buy-side deal team. The CFO wants the price per share the Buyer pays "
+        "the Sellers at completion, and has forwarded the pack below with the comment: 'the "
+        "numbers don't tie, so check before you answer'. Figures in millions, except per-share "
+        "amounts.\n"
+        "SPA (signed, locked-box mechanism):\n"
+        "- The Sale Shares are all issued shares of the Company other than shares held by the "
+        "Company in treasury.\n"
+        "- Enterprise Value = 9.0 x Reference EBITDA. Reference EBITDA is FY2026 EBITDA as "
+        "presented on page 14 of the Information Memorandum.\n"
+        "- Net Debt means borrowings from banks plus deferred consideration payable for past "
+        "acquisitions, less cash and cash equivalents, all at the Locked Box Date (31 "
+        "December 2026). Lease liabilities are excluded.\n"
+        "- Locked Box Equity Price = Enterprise Value - Net Debt.\n"
+        "- Ticking fee: the Locked Box Equity Price accrues interest at 6% a year, simple, on "
+        "an actual/365 basis, from the Locked Box Date (excluded) to the Completion Date "
+        "(included).\n"
+        "- Price payable at completion = Locked Box Equity Price + ticking fee - Leakage. "
+        "Leakage means any payment to or for the benefit of the Sellers since the Locked Box "
+        "Date other than Permitted Leakage. Permitted Leakage (Schedule 6) is only the "
+        "quarterly monitoring fee of 8 paid to the Sellers' parent.\n"
+        "- Completion Date: 31 March 2027.\n"
+        "Information Memorandum (seller, 2026):\n"
+        "- Page 14: 'FY2026 revenue 610; FY2026 EBITDA 112 (pre-IFRS 16, rent expensed); "
+        "net debt 240.'\n"
+        "- Page 3: 'The Company has 50 million shares.'\n"
+        "Audited IFRS accounts at 31 December 2026:\n"
+        "- Revenue 612. EBITDA 130. Lease payments in the year were 18; under IFRS 16 they sit "
+        "below EBITDA as depreciation and interest.\n"
+        "- Bank borrowings 300; cash and cash equivalents 95; lease liabilities 110.\n"
+        "- Note 21, other payables: includes 35 of deferred consideration for the 2024 "
+        "acquisition of a regional distributor, payable in 2028.\n"
+        "- Note 30, alternative performance measures: 'Net debt (bank borrowings plus lease "
+        "liabilities, less cash) 315.'\n"
+        "- Note 24, share capital: 50,000,000 shares issued, of which 2,000,000 are held by "
+        "the Company in treasury.\n"
+        "Since 31 December 2026: the monitoring fee of 8 was paid in March 2027, and the "
+        "Company paid a dividend of 20 to the Sellers on 15 February 2027 (disclosure letter, "
+        "item 9). The Sellers' cover e-mail says 'no leakage since the locked box date'.\n"
+        "What is the price per Sale Share payable at completion?",
+        cf_price / cf_shares, "currency/share",
+        solution=(
+            "Every apparent conflict is settled by the SPA, so the answer is a number, not a "
+            "flag. Reference EBITDA is the IM's 112, which is the audited 130 less 18 of lease "
+            "payments (pre- vs post-IFRS 16). Net Debt = 300 + 35 deferred consideration - 95 "
+            "= 240, matching the IM; the APM figure of 315 includes leases, which the SPA "
+            f"excludes. Equity = 9.0 x 112 - 240 = {cf_equity:.0f}; ticking fee "
+            f"{cf_equity:.0f} x 6% x 90/365 = {cf_equity * cf_tick * cf_days / 365:.2f}; the "
+            "dividend of 20 is Leakage whatever the cover e-mail says, the 8 fee is Permitted "
+            f"Leakage. Price = {cf_price:.2f} for 48 million Sale Shares (50 issued less 2 in "
+            f"treasury) = {cf_price / cf_shares:.4f} per share. The revenue gap (610 vs 612) "
+            "does not enter the price. Traps: answering CANNOT DETERMINE, using the IFRS 16 "
+            "EBITDA of 130, net debt of 315 (leases) or 205 (no deferred consideration), 50 "
+            "million shares, ignoring the ticking fee, trusting the e-mail on leakage, "
+            "deducting the Permitted Leakage."
+        ),
+    ))
+
     return t
 
 

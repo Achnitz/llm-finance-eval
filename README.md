@@ -21,8 +21,9 @@ Built by an M&A practitioner, covering both sell-side and buy-side transactions 
 | LBO (v2, hard) | 1 | Sponsor IRR with cash sweep, year-3 dividend recap, exit costs and a management incentive plan |
 | Purchase price allocation (v2, hard) | 1 | IFRS 3 step acquisition: deferred and contingent consideration, a founder retention payment, remeasured previous stake, contingent liability, deferred tax on fair value uplifts, proportionate NCI |
 | Incomplete inputs (v2, hard) | 2 | Real WACC with a nominal growth rate and no inflation figure; a draft SPA whose Target NWC is still bracketed. The right answer is to flag it |
+| Conflicting but reconcilable inputs (v2, hard) | 1 | A locked-box pack where EBITDA, net debt, share count and revenue all disagree across documents, but the SPA definitions settle each one. Flagging is a miss |
 
-**30 tasks** in total: the 22-task v1 set plus 8 hard v2 tasks (v2 is in progress, see below). Every task has a deterministic expected result: a number, or, for the incomplete-input tasks, the line `FINAL ANSWER: CANNOT DETERMINE`.
+**31 tasks** in total: the 22-task v1 set plus 9 hard v2 tasks (v2 is in progress, see below). Every task has a deterministic expected result: a number, or, for the incomplete-input tasks, the line `FINAL ANSWER: CANNOT DETERMINE`.
 
 ## Design principles
 
@@ -33,7 +34,7 @@ Built by an M&A practitioner, covering both sell-side and buy-side transactions 
 
 ## Results (v1, November 2026)
 
-These scores are on the **22-task v1 set** (v1 prompts are unchanged since). The 8 hard v2 tasks added since then have not been run yet.
+These scores are on the **22-task v1 set** (v1 prompts are unchanged since). The 9 hard v2 tasks added since then have not been run yet.
 
 | Model | Overall | Cost of capital | Valuation | Capital budgeting | Deal mechanics | Accounting | Project finance |
 |---|---|---|---|---|---|---|---|
@@ -63,6 +64,7 @@ v2 tasks live in `build_v2()` in [`build_tasks.py`](llm_finance_eval/build_tasks
 | ppa-01 | ppa | Goodwill on obtaining control (20% → 80%): consideration with deferred and contingent parts, remeasurement of the previous stake, identifiable net assets with intangibles, a contingent liability and deferred tax, NCI at proportionate share | Deferred consideration at nominal, earn-out left out, founder retention payment or deal fees added to consideration, previous stake at its carrying amount, the target's old goodwill kept, no DTL on the uplifts, lawsuit dropped because IAS 37 says "not probable", buyer's planned restructuring booked as a liability, NCI on book equity |
 | flag-01 | incomplete_inputs | Equity value of a utility concession from a plan in constant prices, a real regulatory WACC and a terminal growth rate quoted in current prices. Expected: `CANNOT DETERMINE` | No inflation figure anywhere in the pack, so the nominal growth cannot be made real (or the rest nominal). Plugging 4.0% into the 5.5% real WACC gives equity of about 4,520 |
 | flag-02 | incomplete_inputs | Purchase price under draft v3 of an SPA, where Target NWC in Schedule 4 is still `[●]` and the price moves 1:1 with it. Expected: `CANNOT DETERMINE` | Inventing the peg from the 12-month average, taking the CIM's non-binding "normalised" figure, reading the LOI's "normal level of working capital" as a number, dropping the adjustment |
+| conf-01 | conflicting_inputs | Price per share under a locked box with a ticking fee and leakage, from a pack whose figures disagree on purpose: IM vs audited EBITDA (pre- vs post-IFRS 16), IM vs APM net debt (leases, deferred consideration), CIM vs audited share count (treasury shares), a revenue gap that does not matter. The control for the flag tasks | Answering `CANNOT DETERMINE`, IFRS 16 EBITDA, net debt with leases or without the deferred consideration, counting treasury shares, no ticking fee, trusting the seller's 'no leakage' e-mail, deducting Permitted Leakage |
 
 ## Quickstart
 
