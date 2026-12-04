@@ -319,3 +319,68 @@ def test_conf01_reconcilable_conflicts_need_a_number():
     # Ticking fee on the price after leakage is a defensible reading and stays inside.
     alt = ((9.0 * 112 - 240 - 20) * (1 + 0.06 * 90 / 365)) / 48
     assert grade(t, f"FINAL ANSWER: {alt:.2f}")["correct"]
+
+
+def _ms03_per_share(dep="vintage", tv_years=4.0, pension_net=True, convert=True,
+                    double_count=False, rsu=1.0, options="tsm") -> float:
+    """Independent recomputation of ms-03; arguments reproduce each classic slip."""
+    revs = [896.0]
+    for g in (0.10, 0.08, 0.06):
+        revs.append(revs[-1] * (1 + g))
+    margins = (0.18, 0.19, 0.20, 0.20)
+    vintages, nwc_prev, ev = [50.0], 120.0, 0.0
+    for year, (r, m) in enumerate(zip(revs, margins), start=1):
+        capex = 0.07 * r
+        if dep == "vintage":      # from the year after spend
+            d = 32 + sum(v / 5 for v in vintages)
+        elif dep == "same_year":  # slip: depreciation starts in the year of spend
+            d = 32 + sum(v / 5 for v in vintages + [capex])
+        else:                     # slip: only the old asset base
+            d = 32.0
+        vintages.append(capex)
+        fcff = (m * r - d) * 0.75 + d - capex - (0.15 * r - nwc_prev)
+        nwc_prev = 0.15 * r
+        ev += fcff / 1.10 ** (year - 0.5)
+    ev += 8.0 * 0.20 * revs[-1] / 1.10 ** tv_years
+    net_debt = 250 - 150 + (45.0 if pension_net else 60.0)
+    shares = 100 + rsu
+    if convert:
+        shares += 15
+    else:
+        net_debt += 150
+    if double_count:
+        net_debt += 150
+    equity = ev - net_debt
+    if options == "tsm":
+        return (equity + 6 * 8.0) / (shares + 6)
+    if options == "no_proceeds":
+        return equity / (shares + 6)
+    return equity / shares
+
+
+def test_ms03_answer_and_traps():
+    t = next(x for x in build_v2() if x["id"] == "ms-03")
+    assert t["category"] == "multi_step"
+    ref = _ms03_per_share()
+    assert abs(t["answer"] - ref) < 1e-4
+    assert 11.42 < t["answer"] < 11.43
+    # The conversion test holds at the answer, and the circular TSM closes on itself.
+    assert ref > 10.0
+    equity = ref * (116 + 6) - 6 * 8.0
+    assert abs(equity / (116 + 6 - 6 * 8.0 / ref) - ref) < 1e-9
+    assert grade(t, f"FINAL ANSWER: {ref:.2f}")["correct"]
+    assert not grade(t, "FINAL ANSWER: CANNOT DETERMINE")["correct"]
+    slips = {
+        "depreciation from the year of spend": _ms03_per_share(dep="same_year"),
+        "no depreciation on new capex": _ms03_per_share(dep="old_only"),
+        "mid-year on the exit value": _ms03_per_share(tv_years=3.5),
+        "exit value discounted 5 years": _ms03_per_share(tv_years=5.0),
+        "pension deficit gross of tax": _ms03_per_share(pension_net=False),
+        "convertible kept as debt": _ms03_per_share(convert=False),
+        "convertible as debt and as shares": _ms03_per_share(double_count=True),
+        "RSUs left out": _ms03_per_share(rsu=0.0),
+        "options left out": _ms03_per_share(options="none"),
+        "options without strike proceeds": _ms03_per_share(options="no_proceeds"),
+    }
+    for name, wrong in slips.items():
+        assert not grade(t, f"FINAL ANSWER: {wrong:.2f}")["correct"], name

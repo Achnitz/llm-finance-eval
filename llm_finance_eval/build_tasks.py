@@ -412,6 +412,81 @@ def build_v2() -> list[dict]:
         ),
     ))
 
+    # ms-03: depreciation schedule from capex vintages -> FCFF -> mid-year DCF with an exit
+    # multiple -> bridge with an after-tax pension deficit -> fully diluted per share, with a
+    # convertible conversion test and options under a circular treasury stock method
+    rev03, growth03 = 800.0, [0.12, 0.10, 0.08, 0.06]
+    margin03 = [0.18, 0.19, 0.20, 0.20]
+    capex_pct03, capex26_03, dep_old03, life03 = 0.07, 50.0, 32.0, 5
+    nwc_pct03, tax03, wacc03, exit_mult03 = 0.15, 0.25, 0.10, 8.0
+    revs03, r_ = [], rev03
+    for gr in growth03:
+        r_ *= 1 + gr
+        revs03.append(r_)
+    capex03 = [capex_pct03 * r_ for r_ in revs03]
+    pv03, prev_nwc03 = 0.0, nwc_pct03 * rev03
+    for i, (r_, m_) in enumerate(zip(revs03, margin03)):
+        # existing assets + every earlier capex vintage (2026 included), from the year after spend
+        dep = dep_old03 + sum(c / life03 for c in [capex26_03] + capex03[:i])
+        fcff = (m_ * r_ - dep) * (1 - tax03) + dep - capex03[i] - (nwc_pct03 * r_ - prev_nwc03)
+        prev_nwc03 = nwc_pct03 * r_
+        pv03 += fcff / (1 + wacc03) ** (i + 0.5)
+    tv03 = exit_mult03 * margin03[-1] * revs03[-1]
+    ev03 = pv03 + tv03 / (1 + wacc03) ** 4  # exit at end-2030: 4.0 years, not mid-year
+    debt03, cash03, pension03, cb_face03, conv_px03 = 250.0, 150.0, 60.0, 150.0, 10.0
+    basic03, rsu03, opts03, strike03 = 100.0, 1.0, 6.0, 8.0
+    eq_conv03 = ev03 - (debt03 - cash03 + pension03 * (1 - tax03))
+    sh_conv03 = basic03 + rsu03 + cb_face03 / conv_px03
+    # circular TSM: P = E / (S + n - n*K/P), which solves to P = (E + n*K) / (S + n)
+    px03 = (eq_conv03 + opts03 * strike03) / (sh_conv03 + opts03)
+    if px03 <= conv_px03:  # convertible out of the money: keep it as debt at face
+        eq_d = eq_conv03 - cb_face03
+        px03 = (eq_d + opts03 * strike03) / (basic03 + rsu03 + opts03)
+    t.append(task_v2(
+        "ms-03", "multi_step", "hard",
+        "You are valuing a listed packaging company as of 31 December 2026 for a take-private. "
+        "Figures in millions, except per-share amounts.\n"
+        "- 2026 revenue was 800. Revenue grows 12%, 10%, 8% and 6% in 2027 to 2030.\n"
+        "- EBITDA margin is 18%, 19%, 20% and 20% in 2027 to 2030.\n"
+        "- Capex is 7% of same-year revenue in 2027 to 2030; 2026 capex was 50.\n"
+        "- Depreciation: the asset base existing before 2026 depreciates by 32 a year through "
+        "2030. Each year's capex (2026 included) is depreciated straight-line over 5 years, "
+        "starting in the year after it is spent. There is no amortisation.\n"
+        "- Net working capital is 15% of same-year revenue (it was 15% of 2026 revenue at "
+        "end-2026).\n"
+        "- Tax is 25% of EBIT; depreciation is tax-deductible as booked.\n"
+        "- WACC is 10.0%. Discount the explicit-year FCFF with the mid-year convention.\n"
+        "- Terminal value: exit at 8.0x 2030 EBITDA at 31 December 2030, as a single "
+        "amount at that date.\n"
+        "Balance sheet and capital structure at 31 December 2026:\n"
+        "- Bank debt 250; cash 150, all freely available.\n"
+        "- Defined benefit pension deficit 60 (IAS 19). Contributions that fund it are "
+        "tax-deductible at 25%; the deal team values debt-like items net of the tax relief.\n"
+        "- Convertible bond, face 150, convertible at the holder's option into shares at 10.00 "
+        "per share. Assume holders convert if the value per share after conversion exceeds the "
+        "conversion price; otherwise treat the bond as debt at face.\n"
+        "- 100 million shares outstanding; 1 million RSUs that will vest on a change of control "
+        "(count them in full); 6 million vested options with a strike of 8.00, to be included "
+        "with the treasury stock method at the value per share you derive (not at a market "
+        "price).\n"
+        "No other bridge items. What is the fully diluted equity value per share?",
+        px03, "currency/share",
+        solution=(
+            "Depreciation = 32 + capex/5 for every earlier vintage (2026 capex of 50 from 2027, "
+            "2027 capex from 2028, and so on); FCFF = (EBITDA - dep)*(1-25%) + dep - capex - "
+            "dNWC, discounted at 0.5-3.5 years. TV = 8.0 x 2030 EBITDA, discounted 4.0 years "
+            f"(an exit value at a date, so no mid-year). EV = {ev03:,.2f}. Bridge: 250 - 150 + "
+            "60 x 75% = 145 (pension after tax). Converting gives more than 10.00 per share, so "
+            "the bond leaves net debt and 15 million shares come in: 116 shares with the RSUs. "
+            "Circular TSM: the option proceeds buy back shares at the derived price P, so "
+            f"P = (equity + 6 x 8) / (116 + 6) = {px03:.4f}. Traps: depreciation starting in the "
+            "year of spend or ignoring new capex, mid-year or 5.0-year discounting of the exit "
+            "value, gross pension deficit, keeping the bond as debt, counting it as debt and as "
+            "shares, leaving out the RSUs or options, adding options without the strike "
+            "proceeds."
+        ),
+    ))
+
     # ---------------- Hidden deal traps ----------------
     # trap-01: SPA definitions decide what is debt, what is NWC and how the peg works
     ev_spa, loan, accrued_int, div_payable, tax_payable = 1500.0, 420.0, 9.0, 24.0, 16.0
